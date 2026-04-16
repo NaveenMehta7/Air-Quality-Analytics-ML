@@ -1,4 +1,4 @@
-# 🌍 AQI Insight Engine
+# 🌍 Air-Quality-Analytics -ML
 
 A Machine Learning-based project for analyzing air pollution data and predicting Air Quality Index (AQI) levels using multiple regression models.
 
