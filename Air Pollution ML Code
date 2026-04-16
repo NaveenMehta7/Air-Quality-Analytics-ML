@@ -1,0 +1,326 @@
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+
+# Data Cleaning and Preprocessing
+df = pd.read_csv(r"C:\Users\hp\Downloads\Air_pollution.csv")
+print(df.head())
+print(df.shape)
+print(df.columns)
+print(df.info())
+print(df.isnull().sum())
+
+df.drop_duplicates(inplace=True)
+print(df.shape)
+
+numeric_cols = df.select_dtypes(include = "number").columns
+print(numeric_cols)
+
+for col in numeric_cols:
+    df[col] = df[col].fillna(df[col].mean())
+print(df.isnull().sum())
+
+
+cat_cols = df.select_dtypes(include = 'object').columns
+for col in cat_cols:
+    df[col] = df[col].fillna(df[col].mode()[0])
+print(df.isnull().sum().sum())
+
+
+
+#EDA
+
+sns.set_style("whitegrid")
+
+plt.figure(figsize=(8,6))
+colors = sns.color_palette("Set2", len(numeric_cols))
+
+for i, col in enumerate(numeric_cols):
+    plt.subplot(2, 3, i+1)
+    sns.histplot(df[col], kde=True,
+                 color=colors[i],
+                 edgecolor='black',
+                 bins=20)
+    plt.title(f"{col} Distribution", fontsize=11)
+
+plt.suptitle("Distribution of Numerical Features", fontsize=14, fontweight='bold')
+plt.tight_layout(rect=[0, 0, 1, 0.95])
+plt.show()
+
+
+
+
+
+
+
+plt.figure(figsize=(8,6))
+colors = sns.color_palette("pastel", len(numeric_cols))
+
+for i, col in enumerate(numeric_cols):
+    plt.subplot(2, 3, i+1)
+    sns.violinplot(x=df[col], color=colors[i])
+    plt.title(f"{col} Spread", fontsize=11)
+
+plt.suptitle("Feature Distribution & Outliers", fontsize=14, fontweight='bold')
+plt.tight_layout(rect=[0, 0, 1, 0.95])
+plt.show()
+
+
+
+
+
+numeric_cols = df.select_dtypes(include = "number").columns
+plt.figure(figsize=(8,6))
+sns.heatmap(df[numeric_cols].corr(),annot = True, fmt = '.2f', cmap="RdBu_r", center=0)
+plt.title("Correlation Matrix of Features", fontsize=14, fontweight='bold')
+plt.show()
+
+
+
+
+
+
+state_avg = df.groupby('state')['pollutant_avg'].mean().sort_values()
+plt.figure(figsize=(8,7))
+colors = sns.color_palette("viridis", len(state_avg))
+plt.barh(state_avg.index, state_avg.values, color=colors)
+plt.title("State-wise Average Pollution Level", fontsize=14, fontweight='bold')
+plt.xlabel("Pollution Level")
+plt.ylabel("State")
+plt.tight_layout()
+plt.show()
+
+
+
+
+
+
+
+top_cities = df.groupby('city')['pollutant_avg'].mean().sort_values(ascending = True).head(10)
+print(top_cities)
+
+plt.figure(figsize=(8,6))
+plt.hlines(y=top_cities.index,xmin=0,xmax=top_cities.values,color='darkcyan')
+plt.plot(top_cities.values,top_cities.index, "o",color = 'crimson')
+plt.title("Top 10 Most Pollutant Cities", fontsize=14, fontweight='bold')
+plt.xlabel("Pollutant Level")
+plt.ylabel("City")
+plt.grid(axis='x', linestyle='--', alpha=0.5)
+plt.tight_layout()
+plt.show()
+
+
+
+
+
+
+df['last_update'] = pd.to_datetime(df['last_update'])
+df['day'] = df['last_update'].dt.day
+df['month'] = df['last_update'].dt.month
+df['year'] = df['last_update'].dt.year
+df['weekday'] = df['last_update'].dt.weekday
+    
+
+
+
+# Remove outliers using IQR
+q1 = df['pollutant_avg'].quantile(0.25)
+q3 = df['pollutant_avg'].quantile(0.75)
+iqr = q3 - q1
+df = df[(df['pollutant_avg'] >= q1 - 1.5*iqr) & (df['pollutant_avg'] <= q3 + 1.5*iqr)]
+
+print(df.columns)
+print(df.head())
+print(df['last_update'].head())
+print(df['pollutant_id'].value_counts())
+
+
+
+# encoding
+print(df.dtypes)
+
+cat_cols = ['pollutant_id']
+df_encoded = pd.get_dummies(df, columns = cat_cols,drop_first=True)
+bool_cols = df_encoded.select_dtypes(include = 'bool').columns
+df_encoded[bool_cols] = df_encoded[bool_cols].astype(int)
+print(df_encoded.head())
+
+
+
+
+
+#select x feature and y target
+x = df_encoded.drop(['pollutant_avg','country','state','city','station','last_update'], axis = 1)
+y = df_encoded['pollutant_avg']
+print(x.shape)
+print(y.shape)
+
+
+#split data into training and testing 
+from sklearn.model_selection import train_test_split
+x_train , x_test, y_train, y_test = train_test_split(x,y,test_size = 0.2, random_state=42)
+
+print(x_train.shape)
+print(x_test.shape)
+
+
+
+#feature scaling
+from sklearn.preprocessing import StandardScaler
+scaler = StandardScaler()
+x_train_scaled = scaler.fit_transform(x_train)
+x_test_scaled = scaler.transform(x_test)
+
+
+
+#applying regression models
+from sklearn.linear_model import LinearRegression
+from sklearn.tree import DecisionTreeRegressor
+from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
+from sklearn.metrics import mean_squared_error, r2_score
+
+models = {
+    "Linear Regression" : LinearRegression(),
+    "Decision Tree" : DecisionTreeRegressor(),
+    "Random Forest" : RandomForestRegressor(),
+    "Gradient Boosting": GradientBoostingRegressor( n_estimators=120,learning_rate=0.1,max_depth=3,random_state=42)
+}
+
+#training and evaluation
+results = []
+best_model = None
+best_score = -999
+best_name = ""
+
+for name, model in models.items():
+
+    # Apply scaling only for Linear Regression
+    if name == "Linear Regression":
+        model.fit(x_train_scaled, y_train)
+        y_pred = model.predict(x_test_scaled)
+    else:
+        model.fit(x_train, y_train)
+        y_pred = model.predict(x_test)
+
+    # Calculate metrics INSIDE loop
+    mse = mean_squared_error(y_test, y_pred)
+    r2 = r2_score(y_test, y_pred)
+
+    # Store results
+    results.append({
+        "Model": name,
+        "Mean Squared Error": round(mse, 2),
+        "R2 Score": round(r2, 2)
+    })
+
+    # BEST MODEL SELECTION
+    if r2 > best_score:
+        best_score = r2
+        best_model = model
+        best_name = name
+   
+
+
+
+
+print("\nMODEL RESULTS:")
+for r in results:
+    print(r)
+
+print("\nBEST MODEL:", best_name)
+print("BEST SCORE:", round(best_score, 3))
+
+#check overfitting
+#ALL MODELS USE SCALED DATA
+if best_name == "Linear Regression":
+    print("Train Score:", best_model.score(x_train_scaled, y_train))
+    print("Test Score:", best_model.score(x_test_scaled, y_test))
+else:
+    print("Train Score:", best_model.score(x_train, y_train))
+    print("Test Score:", best_model.score(x_test, y_test))
+
+
+# Extract model names and R2 scores
+model_names = [r["Model"] for r in results]
+r2_scores = [r["R2 Score"] for r in results]
+
+# Custom function to show actual R2 values
+def show_r2(pct):
+    total = sum(r2_scores)
+    value = pct * total / 100
+    return f"{value:.2f}"   
+
+
+
+
+
+
+plt.figure(figsize=(7,7))
+plt.pie(
+    r2_scores,
+    labels=model_names,
+    autopct=show_r2,
+    startangle=140,
+    explode=[0.05]*len(model_names),
+    shadow=True
+)
+
+plt.title("Model Performance Comparison", fontsize=14, fontweight='bold')
+plt.show()
+
+
+
+    
+
+
+
+
+# AQI CATEGORY FUNCTION
+def categorize_aqi(x):
+    if x <= 50:
+        return "Good "
+    elif x <= 100:
+        return "Moderate "
+    else:
+        return "Unhealthy "
+    
+
+
+
+
+
+df['AQI_Category'] = df['pollutant_avg'].apply(categorize_aqi)
+print(df[['pollutant_avg', 'AQI_Category']].head())
+
+
+
+
+
+# FEATURE IMPORTANCE (ONLY FOR TREE MODELS)
+if best_name in ["Random Forest", "Gradient Boosting"]:
+
+    importance = best_model.feature_importances_
+
+    feat_df = pd.DataFrame({
+        'Feature': x.columns,
+        'Importance': importance
+    }).sort_values(by='Importance', ascending=False).head(10)
+
+    
+
+# Sort values
+    feat_df = feat_df.sort_values(by="Importance",ascending = True)
+
+plt.figure(figsize=(8,6))
+
+# Line plot
+plt.plot(feat_df['Importance'],feat_df['Feature'],marker='o',linestyle='-',color='purple',markerfacecolor='orange')
+plt.title("Top 10 Feature Importance", fontsize=14, fontweight='bold')
+plt.xlabel("Importance Score")
+plt.ylabel("Features")
+plt.tight_layout()
+plt.show()
+
+
